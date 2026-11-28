@@ -490,7 +490,25 @@ QStringList knownIniKeys()
         QStringLiteral("logging/raw_frames"),
         QStringLiteral("logging/max_file_bytes"),
         QStringLiteral("logging/max_files"),
+        QStringLiteral("control/enabled"),
+        QStringLiteral("control/port"),
+        QStringLiteral("control/token"),
     };
+}
+
+// 控制接口令牌:16–128 位 [A-Za-z0-9_-];字符集收窄到 INI 与 JSON 都无需转义的范围
+bool validControlToken(const QString &token)
+{
+    if (token.size() < 16 || token.size() > 128)
+        return false;
+    for (const QChar c : token) {
+        const ushort u = c.unicode();
+        const bool ok = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z')
+                        || (u >= '0' && u <= '9') || u == '_' || u == '-';
+        if (!ok)
+            return false;
+    }
+    return true;
 }
 
 std::optional<dms::common::LogLevel> parseLogLevel(const QString &s)
@@ -637,6 +655,24 @@ void parseAppIni(const QString &iniPath, AppConfig *app, Issues *issues)
         app->logging.maxFileBytes, &local);
     app->logging.maxFiles = int(iniInt(
         folded, QStringLiteral("logging/max_files"), 1, 20, app->logging.maxFiles, &local));
+
+    // [control](docs/17):端口限非特权段;令牌只在启用时强制,模板可留空保持关闭
+    if (folded.contains(QStringLiteral("control/enabled"))) {
+        const QString raw = folded.value(QStringLiteral("control/enabled")).trimmed();
+        if (raw == QStringLiteral("true"))
+            app->control.enabled = true;
+        else if (raw == QStringLiteral("false"))
+            app->control.enabled = false;
+        else
+            local.add(QStringLiteral("control/enabled"),
+                      QStringLiteral("应为 true/false,实际 \"%1\"").arg(raw));
+    }
+    app->control.port = int(iniInt(
+        folded, QStringLiteral("control/port"), 1024, 65535, app->control.port, &local));
+    app->control.token = folded.value(QStringLiteral("control/token")).trimmed();
+    if (app->control.enabled && !validControlToken(app->control.token))
+        local.add(QStringLiteral("control/token"),
+                  QStringLiteral("启用控制接口时必须配置 16–128 位令牌,只能含字母、数字、_ 和 -"));
 
     if (local.empty()) {
         const int hb = app->heartbeatIntervalMs;

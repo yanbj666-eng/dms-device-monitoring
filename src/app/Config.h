@@ -70,6 +70,13 @@ struct AppConfig {
     } db;
 
     dms::common::Logger::Settings logging; // [logging]
+
+    // [control] 本机控制接口(docs/17):默认关闭;启用时必须配置令牌
+    struct Control {
+        bool enabled = false;
+        int port = 9700;
+        QString token;
+    } control;
 };
 
 // 一条配置问题:path 是 JSON 路径(devices[2].port)或 INI 键

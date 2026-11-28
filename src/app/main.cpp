@@ -10,6 +10,7 @@
 #include <QThread>
 
 #include "Config.h"
+#include "control/ControlServer.h"
 #include "domain/AlarmEngine.h"
 #include "domain/DeviceManager.h"
 #include "persistence/DatabaseWorker.h"
@@ -164,13 +165,41 @@ int main(int argc, char *argv[])
         alarmRules.insert(dev.id, rules);
     }
 
+    // 本机控制接口(docs/17):默认关闭。与 manager/引擎同住 IO 线程,请求与结果
+    // 全部解析为直连,受理/拒绝/确认命中能在同一调用栈内得知;走的是与 GUI
+    // 相同的请求槽,命令照常 ACK/超时/落库,告警确认照常由引擎裁决
+    dms::control::ControlServer *controlServer = nullptr;
+    if (loaded.app.control.enabled) {
+        dms::control::ControlServer::Settings controlSettings;
+        controlSettings.port = quint16(loaded.app.control.port);
+        controlSettings.token = loaded.app.control.token;
+        controlServer = new dms::control::ControlServer(controlSettings);
+        controlServer->moveToThread(&ioThread);
+        QObject::connect(&ioThread, &QThread::finished, controlServer,
+                         &QObject::deleteLater);
+        QObject::connect(controlServer, &dms::control::ControlServer::sendCommandRequested,
+                         manager, &dms::domain::DeviceManager::sendCommand);
+        QObject::connect(controlServer, &dms::control::ControlServer::alarmAckRequested,
+                         alarmEngine, &dms::domain::AlarmEngine::acknowledge);
+        QObject::connect(manager, &dms::domain::DeviceManager::deviceCommandSent,
+                         controlServer, &dms::control::ControlServer::onCommandSent);
+        QObject::connect(manager, &dms::domain::DeviceManager::deviceCommandFinished,
+                         controlServer, &dms::control::ControlServer::onCommandFinished);
+        QObject::connect(manager, &dms::domain::DeviceManager::commandRejected,
+                         controlServer, &dms::control::ControlServer::onCommandRejected);
+        QObject::connect(alarmEngine, &dms::domain::AlarmEngine::alarmEvent, controlServer,
+                         &dms::control::ControlServer::onAlarmEvent);
+    }
+
     QObject::connect(&ioThread, &QThread::started, manager,
-                     [manager, setups, alarmEngine, alarmRules] {
+                     [manager, setups, alarmEngine, alarmRules, controlServer] {
                          for (auto it = alarmRules.cbegin();
                               it != alarmRules.cend(); ++it)
                              alarmEngine->setRules(it.key(), it.value());
                          alarmEngine->start(); // 裁决定时器建在本线程(亲和)
                          manager->applySetups(setups); // connectOnStart=true:装配即连接
+                         if (controlServer)
+                             controlServer->start(); // QTcpServer 建在本线程(亲和)
                      });
 
     // DB 线程(S5):app.ini [database] → DbWorkerSettings;
