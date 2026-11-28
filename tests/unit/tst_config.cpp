@@ -138,6 +138,10 @@ private slots:
     void iniCrossFieldQueueBatch();
     void iniDbPathAbsolute();
     void iniLogLevelInvalid();
+    void iniControlDefaultsDisabled();
+    void iniControlEnabledMapping();
+    void iniControlTokenRequiredWhenEnabled();
+    void iniControlBadValues();
 
     // ---- 汇总 ----
     void allIssuesCollected();
@@ -674,6 +678,68 @@ void TestConfig::iniLogLevelInvalid()
     const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
     QVERIFY(!loaded.ok);
     QVERIFY(hasIssueFor(loaded.issues, "logging/level"));
+}
+
+// ---- [control] 本机控制接口(docs/17)----
+
+void TestConfig::iniControlDefaultsDisabled()
+{
+    QTemporaryDir runRoot;
+    writeUtf8(runRoot, "config/devices.json", kValidDevices);
+    writeUtf8(runRoot, "config/app.ini", kValidIni); // 不含 [control] 节
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY(loaded.ok);
+    QCOMPARE(loaded.app.control.enabled, false);
+    QCOMPARE(loaded.app.control.port, 9700);
+    QVERIFY(loaded.app.control.token.isEmpty());
+}
+
+void TestConfig::iniControlEnabledMapping()
+{
+    QTemporaryDir runRoot;
+    writeUtf8(runRoot, "config/devices.json", kValidDevices);
+    writeUtf8(runRoot, "config/app.ini",
+              QByteArray(kValidIni)
+                  + "\n[control]\nenabled=true\nport=9711\ntoken=Abc_def-0123456789\n");
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY2(loaded.ok, loaded.issues.isEmpty() ? "" : qPrintable(loaded.issues[0].message));
+    QCOMPARE(loaded.app.control.enabled, true);
+    QCOMPARE(loaded.app.control.port, 9711);
+    QCOMPARE(loaded.app.control.token, QStringLiteral("Abc_def-0123456789"));
+}
+
+void TestConfig::iniControlTokenRequiredWhenEnabled()
+{
+    // 空令牌、过短、含非法字符:启用时都拒绝;关闭时空令牌合法(模板默认)
+    for (const QByteArray &token : {QByteArray(""), QByteArray("short-token"),
+                                    QByteArray("has space 0123456789"),
+                                    QByteArray("bad;chars0123456789")}) {
+        QTemporaryDir runRoot;
+        writeUtf8(runRoot, "config/devices.json", kValidDevices);
+        writeUtf8(runRoot, "config/app.ini",
+                  QByteArray(kValidIni) + "\n[control]\nenabled=true\ntoken=" + token + "\n");
+        const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+        QVERIFY2(!loaded.ok, token.constData());
+        QVERIFY(hasIssueFor(loaded.issues, "control/token"));
+    }
+
+    QTemporaryDir runRoot;
+    writeUtf8(runRoot, "config/devices.json", kValidDevices);
+    writeUtf8(runRoot, "config/app.ini",
+              QByteArray(kValidIni) + "\n[control]\nenabled=false\nport=9700\ntoken=\n");
+    QVERIFY(loadConfiguration(runRoot.path(), runRoot.path()).ok);
+}
+
+void TestConfig::iniControlBadValues()
+{
+    QTemporaryDir runRoot;
+    writeUtf8(runRoot, "config/devices.json", kValidDevices);
+    writeUtf8(runRoot, "config/app.ini",
+              QByteArray(kValidIni) + "\n[control]\nenabled=yes\nport=80\n");
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY(!loaded.ok);
+    QVERIFY(hasIssueFor(loaded.issues, "control/enabled"));
+    QVERIFY(hasIssueFor(loaded.issues, "control/port"));
 }
 
 // ---- 汇总 ----

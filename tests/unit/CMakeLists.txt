@@ -54,6 +54,12 @@ target_compile_features(tst_alarmengine PRIVATE cxx_std_17)
 target_link_libraries(tst_alarmengine PRIVATE dms_domain Qt6::Test)
 add_test(NAME tst_alarmengine COMMAND tst_alarmengine)
 
+# 本机控制接口:鉴权/输入校验/受理与终态关联/告警确认/资源上限(docs/17)
+add_executable(tst_controlserver tst_controlserver.cpp)
+target_compile_features(tst_controlserver PRIVATE cxx_std_17)
+target_link_libraries(tst_controlserver PRIVATE dms_control Qt6::Network Qt6::Test)
+add_test(NAME tst_controlserver COMMAND tst_controlserver)
+
 # 配置装配层:devices.json + app.ini 全量校验(docs/15)
 add_executable(tst_config tst_config.cpp)
 target_compile_features(tst_config PRIVATE cxx_std_17)
