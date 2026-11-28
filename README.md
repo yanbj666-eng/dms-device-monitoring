@@ -13,6 +13,7 @@ C++/Qt 多源设备监控、数据采集与联调平台。基于 C++17 与 Qt 6 
 - **桌面界面**：设备列表（状态色点、最近遥测时间）、四指标实时曲线（QPainter 自绘，100 ms 合并刷新）、告警面板与确认、Reset 与采样周期命令。
 - **配置与日志**：`devices.json` + `app.ini` 全量校验，所有问题一次报全；结构化日志支持按大小滚动、同类错误 1 s 聚合、可选原始帧记录。
 - **设备模拟器**：单进程模拟多台设备，支持三种传输形态，固定种子可复现；内置 11 种故障注入，覆盖坏 CRC、异常值、停发、断链、ACK 延迟/不回、分片、合帧，以及数据报丢弃/乱序/重复。
+- **本机控制接口（可选，默认关闭）**：只监听 127.0.0.1 的 JSON 行协议，令牌鉴权，只开放四个设备命令和告警确认；与界面按钮走同一条请求路径，命令照常 ACK/超时/落库，供本机自动化或语音助手调用（[控制接口](docs/17_CONTROL_API.md)）。
 
 ## 架构
 
@@ -21,6 +22,7 @@ GUI 线程   MainWindow · DeviceListModel · CurveWidget
               ▲ queued 值对象信号              │ 命令 / 告警确认(queued)
 IO 线程    DeviceManager ── DeviceSession ×N ── ITransport(TCP / UDP / 串口)
            AlarmEngine(与 DeviceManager 同线程直连)
+           ControlServer(可选,127.0.0.1 控制接口,同线程直连)
               │ queued
 DB 线程    DatabaseWorker ── SQLite(WAL)
 ```
@@ -32,6 +34,7 @@ DB 线程    DatabaseWorker ── SQLite(WAL)
 | `src/transport` | `ITransport` 抽象及 TCP / UDP / 串口实现，只搬运字节 |
 | `src/domain` | 会话状态机、命令跟踪、设备管理、告警引擎 |
 | `src/persistence` | SQLite 连接、异步写入 worker、历史查询与导出 |
+| `src/control` | 本机控制接口（127.0.0.1 JSON 行协议，默认关闭） |
 | `src/ui` | Qt Widgets 界面 |
 | `src/app` | 配置加载与三线程装配，生成 `dms_monitor` |
 | `simulator/` | 设备模拟器 `dms_simulator` |
@@ -119,7 +122,7 @@ build-debug/src/app/dms_monitor --config-dir ./run   # 或指定独立的运行�
 
 ## 测试
 
-- CTest 共 15 个套件：14 个单元测试，加 1 个集成测试。集成测试用 QProcess 拉起真实的 `dms_simulator`，覆盖 TCP / UDP / 串口全链路、故障注入和 SQLite 落库读回。
+- CTest 共 16 个套件：15 个单元测试，加 1 个集成测试。集成测试用 QProcess 拉起真实的 `dms_simulator`，覆盖 TCP / UDP / 串口全链路、故障注入和 SQLite 落库读回。
 - 串口集成测试需要虚拟串口对，通过 `DMS_TEST_SERIAL_PAIR="<模拟器端>,<上位机端>"` 指定。Linux 下 `scripts/build.sh` 会自动用 socat 搭建，Windows 下可用 com0com。未设置时该用例跳过。
 - 用例编号与通过条件见 [测试计划](docs/07_TEST_PLAN.md)，需求与测试的对应关系见 [追踪矩阵](templates/TRACEABILITY_MATRIX.csv)。
 
@@ -147,6 +150,7 @@ build-debug/src/app/dms_monitor --config-dir ./run   # 或指定独立的运行�
 | [14 评审记录](docs/14_DOCUMENT_REVIEW.md) | 文档评审与代码审查记录 |
 | [15 配置契约](docs/15_CONFIGURATION.md) | 运行目录、JSON / INI 字段与校验 |
 | [16 跨平台验证](docs/16_S8_CROSS_PLATFORM_EVIDENCE.md) | 环境版本矩阵与构建、部署实测记录 |
+| [17 本机控制接口](docs/17_CONTROL_API.md) | 控制接口协议、安全约束与测试 |
 
 `AGENTS.md` 与 `CLAUDE.md` 是给 AI 编程助手的开发约束。
 
@@ -162,6 +166,7 @@ build-debug/src/app/dms_monitor --config-dir ./run   # 或指定独立的运行�
 | S6 | 告警引擎与告警面板 | 完成 |
 | S7 | UDP / 串口传输及对应模拟与故障注入 | 完成 |
 | S8 | Windows / Ubuntu 双平台构建、打包与部署验证 | 完成 |
+| E1 | 本机控制接口（扩展：供本机程序下发命令、确认告警） | 完成（Windows 验证） |
 
 2026-10-30 完成一轮代码审查：修复 10 类实现与设计不一致的问题，补充 25 个回归测试，详见 [评审记录 §6](docs/14_DOCUMENT_REVIEW.md)。
 

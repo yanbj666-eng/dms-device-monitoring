@@ -23,6 +23,7 @@
 - 网络/串口工作对象采用 QObject + moveToThread 的 worker-object 模式优先。
 - 资源优先 RAII，避免裸 new/delete。
 - 任何外部字节流必须先长度校验再解析。
+- control（本机控制接口，docs/17）只依赖 domain，与 ui 平级：只发请求信号，不直接操作会话；只监听 127.0.0.1，默认关闭；新增操作必须进白名单、补测试并同步 docs/17。
 
 ## 实施顺序
 

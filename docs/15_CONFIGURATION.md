@@ -106,6 +106,11 @@ level=INFO
 raw_frames=false
 max_file_bytes=10485760
 max_files=5
+
+[control]
+enabled=false
+port=9700
+token=
 ```
 
 默认值是设计输入，不是实测最优值。未知 INI 节/键、类型错误和超范围拒绝。缺失可选键采用这里的默认值并记录最终生效快照。
@@ -127,6 +132,8 @@ max_files=5
 | busy_timeout_ms / shutdown_flush_ms | 100–1000ms / 1000–10000ms |
 | max_file_bytes / max_files | 1–100MiB / 1–20（含当前日志） |
 | level / raw_frames | DEBUG、INFO、WARN、ERROR / true、false |
+| control enabled / port | true、false，默认 false / 1024–65535，默认 9700；只监听 127.0.0.1（docs/17） |
+| control token | enabled=true 时必填：16–128 位，只含字母、数字、_、-；关闭时可留空 |
 
 数据库 path 只允许运行根下的相对路径，拒绝越界 ..、绝对路径和解析后逃逸的路径。路径合法仍需检查可写性。payload 最大 4096、CRC 参数、协议类型不是可随意修改的配置项。默认条件为性能/稳定性验收基线；自定义参数另记测试条件。
 
