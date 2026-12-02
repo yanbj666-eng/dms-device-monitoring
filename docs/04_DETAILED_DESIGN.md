@@ -31,16 +31,16 @@ TCP/串口发 bytesReceived(bytes)；UDP 发 datagramReceived(bytes, senderAddre
 | 事件 | 新状态 / 动作 |
 |---|---|
 | 人工连接，配置合法 | Connecting；新 generation，启用自动恢复 |
-| 首条有效消息 | 四指标新鲜则 Online，否则 Degraded |
+| 首条有效消息 | 必需指标新鲜则 Online，否则 Degraded |
 | 建链 3000ms 超时 / 打开后 4000ms 无首个有效帧 | Reconnecting，关闭旧 transport 并退避 |
 | Online 下任一必需指标 3000ms 无更新 / 连续 5 个 CRC 错 | Degraded，触发对应告警，通信继续 |
-| 四指标恢复新鲜且连续 3 个有效帧 | Degraded → Online |
+| 必需指标恢复新鲜且连续 3 个有效帧 | Degraded → Online |
 | socket 错误 / 4000ms 无有效接收 | Reconnecting，取消未决命令并触发失联 |
 | 重试到期 | Connecting；只允许一个在途尝试 |
 | 人工断开 / 禁用 / 退出 | Disconnected，取消定时器和命令，不新建失联告警 |
 | 配置错误 / 不可恢复本地错误 | Fault，停止重试等待修正 |
 
-有效消息需来源正确、类型支持、CRC 与载荷通过。任意字节/坏 CRC/未知类型不能延长存活。lastValidReceive 与每指标 lastTelemetry 分离，心跳不刷新遥测时间。新会话将旧值标陈旧，未收到首个指标也从打开时刻计时。
+有效消息需来源正确、类型支持、CRC 与载荷通过。任意字节/坏 CRC/未知类型不能延长存活。必需指标即设备在 devices.json metrics 中声明的指标，缺省为全部四项（配置见 docs/15 §3）。lastValidReceive 与每指标 lastTelemetry 分离，心跳不刷新遥测时间。新会话将旧值标陈旧，未收到首个指标也从打开时刻计时。
 
 默认心跳 1000ms，失联阈值 4000ms，检查 100ms；受控测试从模拟器停发到状态更新≤5s。重试基数 1、2、4、8、10、10…s，±10% 抖动后限制在 0.1–10s；稳定 Online 10s 才清零计数。稳定可达端点恢复后≤15s Online。
 
@@ -72,7 +72,7 @@ IO 线程的 DeviceManager 拥有 Session，负责配置快照、统一停止与
 - value>high 或 value<low 触发，等于边界不触发；高值恢复至≤high-h，低值恢复至≥low+h，h≥0。
 - 每 device_id/code/metric_id 最多一个活跃事件，持续异常不逐帧插入。
 - acknowledged_at 与 cleared_at 独立；先恢复仍可确认；再次越界新建事件。
-- 链路已建立（Online/Degraded）时，每指标 3000ms 无有效值产生 DATA_STALE，从链路建立时起算；Connecting/Reconnecting/Fault/人工断开期间不评估，链路问题由 COMM_LOST 表达。Stop 已 ACK 后暂停遥测陈旧检测，Start 或 Reset 已 ACK 后重新计时（Reset 按协议会启动遥测）。此时在线健康判定也免除被明确停止的遥测新鲜条件；人工断开后设备采集状态未知，会话与告警引擎都按“采集活跃”重新评估。
+- 链路已建立（Online/Degraded）时，每个必需指标 3000ms 无有效值产生 DATA_STALE（未声明的指标不评估），从链路建立时起算；Connecting/Reconnecting/Fault/人工断开期间不评估，链路问题由 COMM_LOST 表达。Stop 已 ACK 后暂停遥测陈旧检测，Start 或 Reset 已 ACK 后重新计时（Reset 按协议会启动遥测）。此时在线健康判定也免除被明确停止的遥测新鲜条件；人工断开后设备采集状态未知，会话与告警引擎都按“采集活跃”重新评估。
 - 连续 5 个坏 CRC 触发 PROTOCOL_CRC；有效帧清零连续错误计数，连续 3 个有效帧解除该退化原因。
 - COMM_LOST 在有效通信恢复时解除；人工断开关闭会话相关活跃告警，原因记 manual_disconnect。
 - 非有限值在解码层拒绝；未配置阈值的指标不触发阈值告警。

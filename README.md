@@ -38,6 +38,7 @@ DB 线程    DatabaseWorker ── SQLite(WAL)
 | `src/ui` | Qt Widgets 界面 |
 | `src/app` | 配置加载与三线程装配，生成 `dms_monitor` |
 | `simulator/` | 设备模拟器 `dms_simulator` |
+| `firmware/esp32s3-node` | ESP32-S3 传感器节点固件（协议 v1 设备端，ESP-IDF，独立构建） |
 | `tests/` | Qt Test 单元测试，以及拉起真实模拟器的集成测试 |
 
 设计细节见 [架构设计](docs/03_HLD_ARCHITECTURE.md) 与 [详细设计](docs/04_DETAILED_DESIGN.md)。
@@ -167,6 +168,7 @@ build-debug/src/app/dms_monitor --config-dir ./run   # 或指定独立的运行�
 | S7 | UDP / 串口传输及对应模拟与故障注入 | 完成 |
 | S8 | Windows / Ubuntu 双平台构建、打包与部署验证 | 完成 |
 | E1 | 本机控制接口（扩展：供本机程序下发命令、确认告警） | 完成（Windows 验证） |
+| E2 | ESP32-S3 实物传感器节点（串口接入，BMP280 + 电位器，见 firmware/esp32s3-node） | 完成实物联调；devices.json 用 metrics 声明节点只提供温度/气压/电压，缺转速不降级 |
 
 2026-10-30 完成一轮代码审查：修复 10 类实现与设计不一致的问题，补充 25 个回归测试，详见 [评审记录 §6](docs/14_DOCUMENT_REVIEW.md)。
 
@@ -176,7 +178,7 @@ build-debug/src/app/dms_monitor --config-dir ./run   # 或指定独立的运行�
 - Diagnostics 页面；
 - 在界面内编辑设备配置（目前修改配置后需重启）。
 
-可选扩展：历史回放、UDP 广播发现、STM32/ESP32 实物联调、ONNX 异常检测、Modbus。
+可选扩展：历史回放、UDP 广播发现、STM32 实物联调、ONNX 异常检测、Modbus。
 
 ## 开发约定
 

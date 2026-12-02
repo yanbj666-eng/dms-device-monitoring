@@ -1,6 +1,7 @@
 # 15. 配置与运行目录契约
 
 > D1 · 2026-09-23 · 设计态；2026-09-26 S4 起本契约由 `dms_monitor` 实际执行（§2/§3 JSON 校验、§4 INI 校验与默认值已实现并有 tst_config 34 用例覆盖）。对应 REQ-CONFIG-001、REQ-DEVICE-001。
+> 2026-12-03 · devices.json 新增可选字段 metrics（§3），用于只提供部分指标的实物节点；不写时行为与之前相同。
 
 ## 1. 路径与来源
 
@@ -63,7 +64,8 @@ COM3 仅示例；Ubuntu 填实际枚举的 /dev/tty… 路径，不假定设备�
 - TCP host 非空、最长 253 字符，合法 IP 或 DNS 名；port 为整数 1–65535。相同 host/port 不允许映射多个设备。
 - UDP bind_address/peer_address 必须是合法 IP，peer 不允许通配地址；端口 1–65535；四元组 (bind_address,bind_port,peer_address,peer_port) 唯一；同一 bind 复用 socket。
 - 串口 port_name 非空；baud_rate∈{9600,19200,38400,57600,115200}，data_bits∈{7,8}，parity∈{none,even,odd}，stop_bits∈{1,2}，flow_control∈{none,hardware,software}；不支持参数须明确报错，不能悄悄改为默认值。启用设备不能重复占用同一串口。
-- alarm_rules 可为空；每个 metric_id∈1..4 且不能重复；low/high 都是有限数且 low<high；0≤hysteresis≤(high-low)/2。阈值使用协议单位。
+- metrics 可省略，缺省为 [1,2,3,4]；写了就必须是非空数组，元素为 1..4 的整数且不重复。它声明设备实际提供哪些指标：只有声明的指标参与陈旧判定（会话 Degraded、DATA_STALE 告警），例如没有转速传感器的实物节点写 [1,2,3]。未声明的指标若仍出现在遥测里，照常入库和显示。
+- alarm_rules 可为空；每个 metric_id∈1..4 且不能重复，并且必须在该设备的 metrics 内（为不上报的指标写规则永远不会触发，按配置错误拒绝）；low/high 都是有限数且 low<high；0≤hysteresis≤(high-low)/2。阈值使用协议单位。
 - app.ini 的节与键不区分大小写：该契约由装载器自行做小写折叠实现，不依赖 QSettings INI 后端（其匹配语义随 Qt 版本漂移：6.8.3 代为折叠、6.4.2 按文件原样匹配）。
 - database/path 只允许运行根下的相对路径（拒绝绝对路径、`..` 与反斜杠），数据库随运行根存放。
 - 首次无配置提示初始化，非法配置不自动覆盖；reload 失败保留当前有效快照并给出字段错误。在线编辑需先停止对应会话，不能边收流边更改协议配置。
