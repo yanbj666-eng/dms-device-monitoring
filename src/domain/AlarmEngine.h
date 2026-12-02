@@ -95,6 +95,9 @@ public:
 
     // 装配期(同线程)注入阈值规则;未配置阈值的指标不评估(LLD §6)
     void setRules(const QString &deviceId, const QList<AlarmRule> &rules);
+    // 装配期注入设备声明提供的指标(位图见 metricBit,缺省四项):
+    // 只有声明的指标评估 DATA_STALE,与会话 requiredMetricsMask 同源
+    void setRequiredMetrics(const QString &deviceId, quint8 metricMask);
     int activeAlarmCount() const; // 仅所属线程诊断/测试用
 
     static qint64 defaultClock();
@@ -130,6 +133,7 @@ private:
         QHash<quint32, Record> records;
         QHash<quint16, AlarmRule> rules;  // metricId -> 规则
         qint64 metricSeenMs[4] = {0, 0, 0, 0}; // 指标 1..4 最近有效值时刻
+        quint8 requiredMetrics = kAllMetricsMask; // 参与 DATA_STALE 评估的指标
         // 会话处于 Online/Degraded:只有链路已建立才评估 DATA_STALE(LLD §3
         // "Online 下"),链路未建立的问题由 COMM_LOST/人工断开语义表达
         bool linkUp = false;

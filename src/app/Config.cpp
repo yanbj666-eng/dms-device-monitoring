@@ -112,7 +112,7 @@ const QStringList &tcpKeys()
     static const QStringList keys = {QStringLiteral("id"), QStringLiteral("name"),
                                      QStringLiteral("enabled"), QStringLiteral("transport"),
                                      QStringLiteral("host"), QStringLiteral("port"),
-                                     QStringLiteral("alarm_rules")};
+                                     QStringLiteral("metrics"), QStringLiteral("alarm_rules")};
     return keys;
 }
 const QStringList &udpKeys()
@@ -121,7 +121,7 @@ const QStringList &udpKeys()
                                      QStringLiteral("enabled"), QStringLiteral("transport"),
                                      QStringLiteral("bind_address"), QStringLiteral("bind_port"),
                                      QStringLiteral("peer_address"), QStringLiteral("peer_port"),
-                                     QStringLiteral("alarm_rules")};
+                                     QStringLiteral("metrics"), QStringLiteral("alarm_rules")};
     return keys;
 }
 const QStringList &serialKeys()
@@ -131,13 +131,48 @@ const QStringList &serialKeys()
                                      QStringLiteral("port_name"), QStringLiteral("baud_rate"),
                                      QStringLiteral("data_bits"), QStringLiteral("parity"),
                                      QStringLiteral("stop_bits"), QStringLiteral("flow_control"),
-                                     QStringLiteral("alarm_rules")};
+                                     QStringLiteral("metrics"), QStringLiteral("alarm_rules")};
     return keys;
 }
 
-// 校验 alarm_rules(阈值语义属于 S6 AlarmEngine,这里只保证配置可用)
+// 校验 metrics:设备实际提供的指标 ID(docs/15 §3)。缺失保持默认四项;
+// 有任何问题时 out 不动(仍是四项),后续规则交叉校验不会因此误报
+void parseMetrics(const QJsonObject &device, const QString &path, QList<quint16> *out,
+                  Issues *issues)
+{
+    if (!device.contains(QStringLiteral("metrics")))
+        return;
+    const QJsonValue v = device.value(QStringLiteral("metrics"));
+    if (!v.isArray() || v.toArray().isEmpty()) {
+        issues->add(path + ".metrics", QStringLiteral("应为非空数组"));
+        return;
+    }
+    QList<quint16> metrics;
+    bool ok = true;
+    int index = 0;
+    for (const QJsonValue &item : v.toArray()) {
+        const QString itemPath = QStringLiteral("%1.metrics[%2]").arg(path).arg(index++);
+        const double d = item.toDouble();
+        if (!item.isDouble() || d != std::floor(d) || d < 1 || d > 4) {
+            issues->add(itemPath, QStringLiteral("应为 1..4 内的整数"));
+            ok = false;
+        } else if (metrics.contains(quint16(d))) {
+            issues->add(itemPath, QStringLiteral("指标重复"));
+            ok = false;
+        } else {
+            metrics.append(quint16(d));
+        }
+    }
+    if (ok)
+        *out = metrics;
+}
+
+// 校验 alarm_rules(阈值语义属于 S6 AlarmEngine,这里只保证配置可用)。
+// metric_id 必须在设备声明的 metrics 内:为不上报的指标写规则永远不会触发,
+// 多半是 metrics 漏写或 metric_id 写错,按配置错误拒绝
 void parseAlarmRules(const QJsonObject &device, const QString &path,
-                     QList<AlarmRuleConfig> *out, Issues *issues)
+                     const QList<quint16> &metrics, QList<AlarmRuleConfig> *out,
+                     Issues *issues)
 {
     static const QStringList allowed = {QStringLiteral("metric_id"), QStringLiteral("low"),
                                         QStringLiteral("high"), QStringLiteral("hysteresis")};
@@ -175,6 +210,11 @@ void parseAlarmRules(const QJsonObject &device, const QString &path,
         }
         if (!ok)
             continue;
+        if (!metrics.contains(quint16(metricId))) {
+            issues->add(rulePath + ".metric_id",
+                        QStringLiteral("指标 %1 不在该设备的 metrics 声明内").arg(metricId));
+            continue;
+        }
         cfg.metricId = quint16(metricId);
 
         for (const char *name : {"low", "high", "hysteresis"}) {
@@ -343,7 +383,8 @@ void parseDevice(const QJsonObject &device, const QString &path,
         }
     }
 
-    parseAlarmRules(device, path, &out->alarmRules, issues);
+    parseMetrics(device, path, &out->metrics, issues);
+    parseAlarmRules(device, path, out->metrics, &out->alarmRules, issues);
 }
 
 void parseDevicesJson(const QByteArray &bytes, QList<DeviceConnectionConfig> *devices,

@@ -42,6 +42,9 @@ struct DeviceConnectionConfig {
     QString parity;        // "none"|"even"|"odd"
     int stopBits = 1;
     QString flowControl;   // "none"|"hardware"|"software"
+    // 设备实际提供的指标(devices.json metrics,可省略,缺省四项):只有声明的
+    // 指标参与陈旧判定;alarm_rules 的 metric_id 必须落在其中(docs/15 §3)
+    QList<quint16> metrics = {1, 2, 3, 4};
     QList<AlarmRuleConfig> alarmRules;
     // 原始对象紧凑文本(重新序列化,键序可能与源文件不同):
     // devices 表 config_json 镜像用,不掺默认值(docs/06 §1,S5 消费)

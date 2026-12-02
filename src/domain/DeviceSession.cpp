@@ -539,11 +539,11 @@ void DeviceSession::noteValidReceive()
     lastValidReceiveMs_ = now;
     consecutiveBadCrc_ = 0;
     if (state_ == SessionState::Connecting && !firstValidSeen_) {
-        // 首条有效消息:四指标新鲜则 Online,否则 Degraded(LLD §3)
+        // 首条有效消息:必需指标都新鲜则 Online,否则 Degraded(LLD §3)
         firstValidSeen_ = true;
         setState(metricsAllFresh(now) ? SessionState::Online : SessionState::Degraded);
     } else if (state_ == SessionState::Degraded) {
-        // 恢复条件:四指标新鲜且连续 N 个有效帧(帧本身会刷新指标)
+        // 恢复条件:必需指标都新鲜且连续 N 个有效帧(帧本身会刷新指标)
         if (metricsAllFresh(now)
             && ++consecutiveGoodFrames_ >= config_.goodFramesToRecoverOnline)
             setState(SessionState::Online);
@@ -572,8 +572,10 @@ bool DeviceSession::metricsAllFresh(qint64 now) const
     // Stop 后心跳仍活,会话必须能稳定留在 Online
     if (!acquisitionActive_)
         return true;
-    for (qint64 t : metricLastMs_)
-        if (now - t >= config_.metricTimeoutMs)
+    // 只看设备声明提供的指标(devices.json metrics),未声明的指标不要求新鲜
+    for (quint16 id = 1; id <= 4; ++id)
+        if ((config_.requiredMetricsMask & metricBit(id))
+            && now - metricLastMs_[id - 1] >= config_.metricTimeoutMs)
             return false;
     return true;
 }
@@ -582,8 +584,9 @@ bool DeviceSession::anyMetricStale(qint64 now) const
 {
     if (!acquisitionActive_)
         return false; // 同上:免除被明确停止的遥测新鲜条件
-    for (qint64 t : metricLastMs_)
-        if (now - t >= config_.metricTimeoutMs)
+    for (quint16 id = 1; id <= 4; ++id)
+        if ((config_.requiredMetricsMask & metricBit(id))
+            && now - metricLastMs_[id - 1] >= config_.metricTimeoutMs)
             return true;
     return false;
 }

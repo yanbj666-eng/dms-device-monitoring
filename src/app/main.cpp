@@ -76,6 +76,7 @@ int main(int argc, char *argv[])
         dms::domain::DeviceSetup setup;
         setup.deviceId = dev.id;
         setup.session = loaded.app.session;
+        setup.session.requiredMetricsMask = dms::domain::metricMask(dev.metrics);
         if (dev.transport == QStringLiteral("tcp")) {
             dms::transport::TcpTransportConfig cfg;
             cfg.deviceId = dev.id;
@@ -148,11 +149,14 @@ int main(int argc, char *argv[])
                       &QObject::deleteLater);
 
     // 规则快照在 GUI 线程建好,started 槽里随会话一起注入(同线程,免锁);
-    // S7 起三形态设备都参与评估(规则本身与传输形态无关)
+    // S7 起三形态设备都参与评估(规则本身与传输形态无关)。
+    // 声明指标与会话 requiredMetricsMask 同源,DATA_STALE 与 Degraded 口径一致
     QHash<QString, QList<dms::domain::AlarmRule>> alarmRules;
+    QHash<QString, quint8> requiredMetrics;
     for (const dms::app::DeviceConnectionConfig &dev : loaded.devices) {
         if (!dev.enabled)
             continue; // 只有建会话的设备才评估
+        requiredMetrics.insert(dev.id, dms::domain::metricMask(dev.metrics));
         QList<dms::domain::AlarmRule> rules;
         for (const dms::app::AlarmRuleConfig &r : dev.alarmRules) {
             dms::domain::AlarmRule rule;
@@ -192,10 +196,14 @@ int main(int argc, char *argv[])
     }
 
     QObject::connect(&ioThread, &QThread::started, manager,
-                     [manager, setups, alarmEngine, alarmRules, controlServer] {
+                     [manager, setups, alarmEngine, alarmRules, requiredMetrics,
+                      controlServer] {
                          for (auto it = alarmRules.cbegin();
                               it != alarmRules.cend(); ++it)
                              alarmEngine->setRules(it.key(), it.value());
+                         for (auto it = requiredMetrics.cbegin();
+                              it != requiredMetrics.cend(); ++it)
+                             alarmEngine->setRequiredMetrics(it.key(), it.value());
                          alarmEngine->start(); // 裁决定时器建在本线程(亲和)
                          manager->applySetups(setups); // connectOnStart=true:装配即连接
                          if (controlServer)

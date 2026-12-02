@@ -31,7 +31,7 @@ struct TelemetryBatch {
 enum class SessionState {
     Disconnected, // 人工断开/未启动
     Connecting,   // 建链中或已打开等待首条有效消息
-    Online,       // 通信与四指标都健康
+    Online,       // 通信与设备声明的指标都健康
     Degraded,     // 链路活着但指标过期/连续坏帧,通信继续
     Reconnecting, // 失联,退避等待下一次尝试(只允许一个在途尝试)
     Fault,        // 配置错误等不可恢复本地错误,停止重试等人工修正
@@ -50,11 +50,30 @@ inline QString sessionStateName(SessionState state)
     return QStringLiteral("Unknown");
 }
 
+// 指标位图:bit(i-1) 表示协议指标 i(1..4)。设备在 devices.json metrics 中
+// 声明自己提供哪些指标,只有声明的指标参与陈旧判定(会话 Degraded、告警
+// DATA_STALE);缺省四项全选。没有转速传感器的实物节点因此不会因缺转速降级
+inline constexpr quint8 kAllMetricsMask = 0x0F;
+
+inline constexpr quint8 metricBit(quint16 metricId)
+{
+    return metricId >= 1 && metricId <= 4 ? quint8(1u << (metricId - 1)) : quint8(0);
+}
+
+inline quint8 metricMask(const QList<quint16> &metricIds)
+{
+    quint8 mask = 0;
+    for (quint16 id : metricIds)
+        mask |= metricBit(id);
+    return mask;
+}
+
 // 超时与重试参数(app.ini 可配,LLD §3);全部可注入,受控测试用假时钟驱动。
-// transportKind 不是 ini 字段:由装配按 devices.json 的 transport 填入,
-// 决定会话状态机的链路语义差异(LLD §3)
+// transportKind、requiredMetricsMask 不是 ini 字段:由装配按 devices.json 的
+// transport、metrics 填入,分别决定链路语义差异与参与陈旧判定的指标(LLD §3)
 struct SessionConfig {
     dms::transport::TransportKind transportKind = dms::transport::TransportKind::Tcp;
+    quint8 requiredMetricsMask = kAllMetricsMask; // 必需指标位图,见 metricBit
     int pollIntervalMs = 100;           // 状态检查周期
     int offlineTimeoutMs = 4000;        // 无有效接收 → 失联
     int firstFrameTimeoutMs = 4000;     // 打开后无首个有效帧 → 重连

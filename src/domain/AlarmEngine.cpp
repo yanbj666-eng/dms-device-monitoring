@@ -91,6 +91,11 @@ void AlarmEngine::setRules(const QString &deviceId, const QList<AlarmRule> &rule
         st.rules.insert(rule.metricId, rule);
 }
 
+void AlarmEngine::setRequiredMetrics(const QString &deviceId, quint8 metricMask)
+{
+    deviceState(deviceId).requiredMetrics = metricMask;
+}
+
 int AlarmEngine::activeAlarmCount() const
 {
     int count = 0;
@@ -267,6 +272,8 @@ void AlarmEngine::poll()
         if (!st.acquisitionActive || !st.linkUp)
             continue;
         for (quint16 metricId = 1; metricId <= 4; ++metricId) {
+            if (!(st.requiredMetrics & metricBit(metricId)))
+                continue; // 设备未声明提供的指标(如无转速传感器的节点)不判陈旧
             const bool stale = now - st.metricSeenMs[metricId - 1]
                                >= settings_.staleTimeoutMs;
             if (stale)
