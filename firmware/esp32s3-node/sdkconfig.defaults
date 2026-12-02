@@ -1,0 +1,5 @@
+# Board: ESP32-S3 DevKitC clone, 16 MB flash (esptool flash-id); PSRAM is not needed
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# UART0 (the board's USB-serial bridge) carries protocol frames only, so the console
+# and logs move to the chip's native USB port (USB-Serial/JTAG)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
