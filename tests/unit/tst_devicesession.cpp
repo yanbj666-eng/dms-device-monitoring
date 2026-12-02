@@ -119,6 +119,14 @@ QList<TelemetrySample> fourSamples()
     };
 }
 
+// 无转速传感器的实物节点每帧只报温度/气压/电压
+QList<TelemetrySample> threeSamplesNoRpm()
+{
+    QList<TelemetrySample> samples = fourSamples();
+    samples.removeLast();
+    return samples;
+}
+
 // param_id=1:sample_period_ms(与模拟器/集成测试同口径)
 CommandParam periodParam(quint32 ms)
 {
@@ -210,6 +218,8 @@ private slots:
     void heartbeatDoesNotRefreshMetrics();
     void offlineTimeoutReconnects();
     void degradedRecoversAfterThreeGoodFrames();
+    void undeclaredMetricDoesNotDegrade();
+    void declaredMetricStillDegradesAndRecovers();
     void badCrcFiveFramesDegraded();
     void connectTimeoutReconnects();
     void peerCloseReconnects();
@@ -577,6 +587,48 @@ void TestDeviceSession::degradedRecoversAfterThreeGoodFrames()
     rig.advance(10);
     rig.transport->feed(telemetryFrame(103, quint64(rig.now), fourSamples()));
     QCOMPARE(rig.session->state(), SessionState::Online); // 第 3 帧恢复
+}
+
+// 设备只声明 1..3:缺转速不降级;对照组按缺省四项配置,同一数据流 3s 后降级
+void TestDeviceSession::undeclaredMetricDoesNotDegrade()
+{
+    SessionConfig noRpm;
+    noRpm.requiredMetricsMask = dms::domain::metricMask({1, 2, 3});
+    Rig declared(noRpm);
+    Rig fourByDefault;
+
+    for (Rig *rig : {&declared, &fourByDefault}) {
+        rig->session->start();
+        for (quint32 seq = 1; seq <= 5; ++seq) { // 每秒一帧,持续 5s
+            rig->transport->feed(telemetryFrame(seq, quint64(rig->now), threeSamplesNoRpm()));
+            rig->advance(1000);
+        }
+    }
+
+    QCOMPARE(declared.session->state(), SessionState::Online);
+    QCOMPARE(fourByDefault.session->state(), SessionState::Degraded);
+}
+
+// 声明过的指标照常要求新鲜:停报温度等三项后降级,恢复上报后按连续 3 帧回 Online
+void TestDeviceSession::declaredMetricStillDegradesAndRecovers()
+{
+    SessionConfig noRpm;
+    noRpm.requiredMetricsMask = dms::domain::metricMask({1, 2, 3});
+    Rig rig(noRpm);
+    rig.session->start();
+    rig.transport->feed(telemetryFrame(1, quint64(rig.now), threeSamplesNoRpm()));
+    QCOMPARE(rig.session->state(), SessionState::Online);
+
+    rig.advance(1500);
+    rig.transport->feed(heartbeatFrame(2)); // 心跳保活,但不刷新指标
+    rig.advance(1600);                      // 指标 3100ms 无更新
+    QCOMPARE(rig.session->state(), SessionState::Degraded);
+
+    for (quint32 seq = 3; seq <= 5; ++seq) {
+        rig.transport->feed(telemetryFrame(seq, quint64(rig.now), threeSamplesNoRpm()));
+        rig.advance(10);
+    }
+    QCOMPARE(rig.session->state(), SessionState::Online);
 }
 
 // 连续 5 个 CRC 错 → Degraded(通信继续);计数被有效帧清零

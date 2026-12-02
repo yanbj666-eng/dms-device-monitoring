@@ -125,6 +125,8 @@ private slots:
     void stale_suppressedWhileLinkDown();
     void stale_countsFromLinkUpNotFromConnecting();
     void stale_resumedByResetAck();
+    // ---- 设备声明的指标(devices.json metrics)----
+    void stale_onlyDeclaredMetricsEvaluated();
 
     // ---- 混合 ----
     void telemetryFreshnessFeedsStaleDetection();
@@ -439,6 +441,32 @@ void TstAlarmEngine::telemetryFreshnessFeedsStaleDetection()
     QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 2), 1);
     QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 3), 1);
     QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 4), 1);
+}
+
+// 只声明 1..3 的设备(无转速传感器):转速永远不判 DATA_STALE,
+// 声明过的三项照常触发与恢复
+void TstAlarmEngine::stale_onlyDeclaredMetricsEvaluated()
+{
+    EngineHarness h;
+    h.engine.setRequiredMetrics(QStringLiteral("dev1"), metricMask({1, 2, 3}));
+    h.engine.onSessionState(QStringLiteral("dev1"), SessionState::Connecting);
+    h.engine.onSessionState(QStringLiteral("dev1"), SessionState::Online);
+
+    h.clock.advance(3000);
+    h.engine.poll();
+    QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 1), 1);
+    QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 2), 1);
+    QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 3), 1);
+    QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 4), 0);
+    QCOMPARE(h.engine.activeAlarmCount(), 3);
+
+    h.feedAll(); // 声明的三项恢复;转速有没有都不影响
+    h.clock.advance(100);
+    h.engine.poll();
+    QCOMPARE(h.engine.activeAlarmCount(), 0);
+    h.clock.advance(10000); // 之后转速长期缺席也不触发
+    h.engine.poll();
+    QCOMPARE(h.spy.count(AlarmEvent::Kind::Triggered, AlarmCode::DataStale, 4), 0);
 }
 
 // 人工断开关闭全部活跃告警后,陈旧检测不得在 3s 后又对已断开设备重新触发

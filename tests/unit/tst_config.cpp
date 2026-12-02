@@ -125,6 +125,10 @@ private slots:
     void alarmRuleDuplicateMetric();
     void alarmRuleLowHigh();
     void alarmRuleHysteresis();
+    void metricsDefaultsToAllFour();
+    void metricsSubsetStored();
+    void metricsInvalidRejected();
+    void alarmRuleOutsideDeclaredMetrics();
 
     // ---- app.ini ----
     void iniUnknownKey();
@@ -514,6 +518,81 @@ void TestConfig::alarmRuleHysteresis()
     const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
     QVERIFY(!loaded.ok);
     QVERIFY(hasIssueFor(loaded.issues, "alarm_rules[0].hysteresis"));
+}
+
+// metrics 可省略:旧配置不改一字,仍按四指标判健康
+void TestConfig::metricsDefaultsToAllFour()
+{
+    QTemporaryDir runRoot;
+    writeUtf8(runRoot, "config/devices.json", devicesJson(tcpDev()).toUtf8());
+    writeUtf8(runRoot, "config/app.ini", kValidIni);
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY(loaded.ok);
+    QCOMPARE(loaded.devices.first().metrics, (QList<quint16>{1, 2, 3, 4}));
+}
+
+// 无转速传感器的串口节点:只声明 1..3,规则也只针对这三项
+void TestConfig::metricsSubsetStored()
+{
+    QTemporaryDir runRoot;
+    const QString serial = QStringLiteral(
+        "{\"id\":\"esp32-node-01\",\"name\":\"N\",\"enabled\":true,\"transport\":\"serial\","
+        "\"port_name\":\"COM5\",\"baud_rate\":115200,\"data_bits\":8,\"parity\":\"none\","
+        "\"stop_bits\":1,\"flow_control\":\"none\",\"metrics\":[3,1,2],"
+        "\"alarm_rules\":[{\"metric_id\":1,\"low\":5,\"high\":30,\"hysteresis\":0.5},"
+        "{\"metric_id\":3,\"low\":10,\"high\":14,\"hysteresis\":0.2}]}");
+    writeUtf8(runRoot, "config/devices.json", devicesJson(serial).toUtf8());
+    writeUtf8(runRoot, "config/app.ini", kValidIni);
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY(loaded.ok);
+    QCOMPARE(loaded.devices.first().metrics, (QList<quint16>{3, 1, 2}));
+    QCOMPARE(loaded.devices.first().alarmRules.size(), 2);
+}
+
+void TestConfig::metricsInvalidRejected()
+{
+    const struct {
+        const char *value;
+        const char *path;
+    } cases[] = {
+        {"4", "devices[0].metrics"},          // 不是数组
+        {"[]", "devices[0].metrics"},         // 空数组:设备总得提供一项指标
+        {"[0]", "devices[0].metrics[0]"},     // 越界
+        {"[1,5]", "devices[0].metrics[1]"},   // 越界
+        {"[1.5]", "devices[0].metrics[0]"},   // 非整数
+        {"[\"1\"]", "devices[0].metrics[0]"}, // 字符串
+        {"[1,2,1]", "devices[0].metrics[2]"}, // 重复
+    };
+    for (const auto &c : cases) {
+        QTemporaryDir runRoot;
+        const QString extra = QStringLiteral(",\"metrics\":%1").arg(QLatin1String(c.value));
+        writeUtf8(runRoot, "config/devices.json",
+                  devicesJson(tcpDev(QStringLiteral("d1"), QStringLiteral("127.0.0.1"),
+                                     QStringLiteral("9001"), extra))
+                      .toUtf8());
+        writeUtf8(runRoot, "config/app.ini", kValidIni);
+        const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+        QVERIFY2(!loaded.ok, c.value);
+        QVERIFY2(hasIssueFor(loaded.issues, QLatin1String(c.path)), c.value);
+    }
+}
+
+// 为不上报的指标写阈值规则永远不会触发:按配置错误拒绝并指到规则
+void TestConfig::alarmRuleOutsideDeclaredMetrics()
+{
+    QTemporaryDir runRoot;
+    const QString extra = QStringLiteral(
+        ",\"metrics\":[1,2,3],"
+        "\"alarm_rules\":[{\"metric_id\":4,\"low\":0,\"high\":4000,\"hysteresis\":50}]");
+    writeUtf8(runRoot, "config/devices.json",
+              devicesJson(tcpDev(QStringLiteral("d1"), QStringLiteral("127.0.0.1"),
+                                 QStringLiteral("9001"), extra))
+                  .toUtf8());
+    writeUtf8(runRoot, "config/app.ini", kValidIni);
+    const LoadedConfig loaded = loadConfiguration(runRoot.path(), runRoot.path());
+    QVERIFY(!loaded.ok);
+    QVERIFY(hasIssueFor(loaded.issues, "devices[0].alarm_rules[0].metric_id", "metrics"));
+    QCOMPARE(loaded.issues.size(), 1); // metrics 本身合法,不连带报错
 }
 
 // ---- app.ini ----
